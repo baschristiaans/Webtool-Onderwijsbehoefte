@@ -1,4 +1,3 @@
-import werkwijzeWebtool from './assets/werkwijze-webtool.png';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import profiles from './data/profiles.js';
 import observationItems, {
@@ -7,6 +6,7 @@ import observationItems, {
 import {
   analyzeProfileBase,
   analyzeRichInterpretation,
+  buildProfileScoreOverview,
   normalizeText
 } from './lib/analysis.js';
 import buildPersonalizedAdvice from './lib/buildPersonalizedAdvice.js';
@@ -15,55 +15,6 @@ import {
   createSessionId,
   saveTrackingRecord
 } from './lib/tracking.js';
-import {
-  downloadPdfReport,
-  downloadWordReport
-} from './lib/exportReport.js';
-
-const PROFILE_CARD_SUMMARIES = [
-  {
-    id: 'type1',
-    typeLabel: 'Type 1',
-    title: 'Aangepast succesvol',
-    summary: 'presteert goed maar vermijdt risico’s',
-    accentClass: 'profile-accent-type1'
-  },
-  {
-    id: 'type2',
-    typeLabel: 'Type 2',
-    title: 'Uitdagend creatief',
-    summary: 'creatief, kritisch en uitdagend gedrag',
-    accentClass: 'profile-accent-type2'
-  },
-  {
-    id: 'type3',
-    typeLabel: 'Type 3',
-    title: 'Onderduikend',
-    summary: 'past zich aan om niet op te vallen',
-    accentClass: 'profile-accent-type3'
-  },
-  {
-    id: 'type4',
-    typeLabel: 'Type 4',
-    title: 'Risicoleerling',
-    summary: 'sterke onderprestatie en schoolvervreemding',
-    accentClass: 'profile-accent-type4'
-  },
-  {
-    id: 'type5',
-    typeLabel: 'Type 5',
-    title: 'Dubbel bijzonder',
-    summary: 'combinatie van begaafdheid en andere ondersteuningsbehoeften',
-    accentClass: 'profile-accent-type5'
-  },
-  {
-    id: 'type6',
-    typeLabel: 'Type 6',
-    title: 'Zelfsturend autonoom',
-    summary: 'zelfstandig, doelgericht en intrinsiek gemotiveerd',
-    accentClass: 'profile-accent-type6'
-  }
-];
 
 const TEST_OPTIONS = [
   { value: 'unknown', label: 'Niet ingevuld' },
@@ -120,6 +71,26 @@ const TEST_FIELD_LABELS = {
   spelling: 'Spelling'
 };
 
+const TEST_EXPORT_LABELS = Object.fromEntries(
+  TEST_OPTIONS.map((option) => [option.value, option.label])
+);
+
+const ZOOV_EXPORT_LABELS = Object.fromEntries(
+  ZOOV_OPTIONS.map((option) => [option.value, option.label])
+);
+
+const HOME_PATTERN_LABELS = {
+  unknown: 'Niet ingevuld',
+  confirm: 'Thuissituatie lijkt het schoolbeeld grotendeels te bevestigen',
+  contrast: 'Thuissituatie contrasteert met het schoolbeeld'
+};
+
+const KNOWN_SUPPORT_INFO_LABELS = {
+  unknown: 'Niet ingevuld',
+  yes: 'Ja, er is bekende relevante ondersteuningsinformatie',
+  no: 'Nee, er is geen bekende relevante ondersteuningsinformatie'
+};
+
 const STUDENT_INITIAL = {
   name: '',
   group: '',
@@ -158,6 +129,13 @@ const EMPTY_OBSERVATIONS = Object.fromEntries(
   observationItems.map((item) => [item.id, null])
 );
 
+const TYPE5_ONLY_OBSERVATION_IDS = [
+  'obs-unorganized-work',
+  'obs-oral-more-than-written',
+  'obs-not-always-on-task',
+  'obs-work-quality-mismatch'
+];
+
 function toDisplay(text) {
   return normalizeText(text);
 }
@@ -170,28 +148,121 @@ function formatProfileHeading(profile) {
   return `${toDisplay(profile.shortTitle)} - ${toDisplay(profile.title)}`;
 }
 
-function replaceRoleText(text) {
-  if (!text) return text;
-  return text.replace(
-    /intern begeleider/gi,
-    'intern begeleider / kwaliteitscoördinator'
-  );
+function formatStrength(strength) {
+  if (strength === 3) return 'duidelijk zichtbaar';
+  if (strength === 2) return 'regelmatig zichtbaar';
+  if (strength === 1) return 'soms zichtbaar';
+  return 'niet waargenomen';
 }
 
-function getCategoryLabel(category) {
-  if (category === 'core') return 'Kernobservatie';
-  if (category === 'supporting') return 'Ondersteunend signaal';
-  return 'Contextsignaal';
-}
+function buildExportText({
+  student,
+  zoovSignal,
+  contextInput,
+  homeInput,
+  testScores,
+  profileBase,
+  interpretation,
+  advice,
+  scoreOverview,
+  profilesById,
+  notes
+}) {
+  const bestProfile = profileBase.topProfileId
+    ? profilesById[profileBase.topProfileId]
+    : null;
+  const overlapProfile = profileBase.overlapProfileId
+    ? profilesById[profileBase.overlapProfileId]
+    : null;
 
-function getCategoryHelpText(category) {
-  if (category === 'core') {
-    return 'Kernobservatie = observatie die sterk past bij een profiel.';
-  }
-  if (category === 'supporting') {
-    return 'Ondersteunend signaal = observatie die meeweegt, maar minder doorslaggevend is.';
-  }
-  return 'Contextsignaal = extra duiding, maar telt niet mee in de ruwe profielscore.';
+  const lines = [
+    'Webtool profiel en onderwijsbehoefte',
+    '',
+    'Leerlinggegevens',
+    `Naam: ${student.name || '-'}`,
+    `Groep: ${student.group || '-'}`,
+    `Ingevuld door: ${student.observer || '-'}`,
+    `Datum: ${student.date || '-'}`,
+    '',
+    'Aanleiding',
+    `ZOOV+: ${ZOOV_EXPORT_LABELS[zoovSignal.status] || zoovSignal.status}`,
+    `Notitie: ${zoovSignal.note || '-'}`,
+    '',
+    'Context',
+    `Bekende ondersteuningsinformatie: ${
+      KNOWN_SUPPORT_INFO_LABELS[contextInput.knownSupportInfoPresence] ||
+      contextInput.knownSupportInfoPresence
+    }`,
+    `Dossiernotitie: ${contextInput.knownSupportInfoNote || '-'}`,
+    `Schoolcontext notitie: ${contextInput.note || '-'}`,
+    '',
+    'Thuissituatie',
+    `Patroon: ${HOME_PATTERN_LABELS[homeInput.pattern] || homeInput.pattern}`,
+    `Samenvatting: ${homeInput.summary || '-'}`,
+    '',
+    'Toetsgegevens',
+    ...Object.entries(testScores).map(
+      ([key, value]) =>
+        `${TEST_FIELD_LABELS[key]}: ${TEST_EXPORT_LABELS[value] || value}`
+    ),
+    '',
+    'Profielbeeld',
+    `Best passend profiel: ${bestProfile ? formatProfileHeading(bestProfile) : '-'}`,
+    `Overlap: ${overlapProfile ? formatProfileHeading(overlapProfile) : '-'}`,
+    '',
+    'Score-overzicht per profiel',
+    ...scoreOverview.map(
+      (item) => `${item.shortTitle} - ${item.title}: ${item.score}`
+    ),
+    '',
+    'Prestatiebeeld',
+    interpretation.performanceSummary,
+    '',
+    'Discrepantiesignalen',
+    ...(interpretation.discrepancySignals.length > 0
+      ? interpretation.discrepancySignals
+      : ['Geen expliciete discrepantiesignalen op basis van de huidige invoer.']),
+    '',
+    'Contextsignalen',
+    ...(profileBase.contextSignals.length > 0
+      ? profileBase.contextSignals.map(
+          (signal) => `${toDisplay(signal.prompt)} (${formatStrength(signal.strength)})`
+        )
+      : ['Geen contextsignalen ingevuld.']),
+    '',
+    'Sterkst scorende observaties',
+    ...(profileBase.strongestObservations.length > 0
+      ? profileBase.strongestObservations.map(
+          (item) =>
+            `${toDisplay(item.prompt)} (${item.strengthLabel}; bijdrage ${item.scoreContribution})`
+        )
+      : ['Nog geen observaties die een specifieke profielrichting dragen.']),
+    '',
+    'Werkhypothese',
+    advice.workHypothesis,
+    advice.shortInterpretation,
+    '',
+    'Geprioriteerde onderwijsbehoeften',
+    ...advice.prioritizedNeeds.flatMap((item) => [
+      `${item.area}${item.sharedByOverlap ? ' (extra relevant bij overlap)' : ''}`,
+      `Onderwijsbehoefte: ${item.need}`,
+      `Advies: ${item.advice}`,
+      `Waarom: ${item.reason}`
+    ]),
+    '',
+    'Vervolg',
+    ...advice.followUpSteps,
+    '',
+    'Notities',
+    notes || '-',
+    '',
+    'Kanttekening',
+    advice.caution,
+    'Dit is geen diagnose.',
+    'Context, dossierinformatie, thuissituatie, ZOOV+ en toetsgegevens tellen niet mee in de ruwe profielscore.'
+  ];
+
+  return lines.join('\n');
 }
 
 function App() {
@@ -207,11 +278,19 @@ function App() {
   const [observationAnswers, setObservationAnswers] = useState(EMPTY_OBSERVATIONS);
   const [notes, setNotes] = useState(NOTES_INITIAL);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [currentObservationIndex, setCurrentObservationIndex] = useState(0);
   const [isChecklistConfirmed, setIsChecklistConfirmed] = useState(false);
   const [isDisclaimerConfirmed, setIsDisclaimerConfirmed] = useState(false);
+
+  const filteredObservationItems = useMemo(() => {
+    return observationItems.filter((item) => {
+      const isType5Only = TYPE5_ONLY_OBSERVATION_IDS.includes(item.id);
+
+      if (!isType5Only) return true;
+      return contextInput.knownSupportInfoPresence === 'yes';
+    });
+  }, [contextInput.knownSupportInfoPresence]);
 
   const answeredObservationCount = useMemo(
     () =>
@@ -236,6 +315,11 @@ function App() {
         notes
       }),
     [profileBase, contextInput, homeInput, testScores, notes]
+  );
+
+  const scoreOverview = useMemo(
+    () => buildProfileScoreOverview(profileBase, profilesById),
+    [profileBase, profilesById]
   );
 
   const advice = useMemo(
@@ -279,14 +363,12 @@ function App() {
   const bestProfile = profileBase.topProfileId
     ? profilesById[profileBase.topProfileId]
     : null;
-
   const overlapProfile = profileBase.overlapProfileId
     ? profilesById[profileBase.overlapProfileId]
     : null;
 
   const steps = useMemo(
     () => [
-      { key: 'intro', title: 'Startpagina', shortTitle: 'Start' },
       {
         key: 'student',
         title: 'Leerlinggegevens en aanleiding',
@@ -315,7 +397,7 @@ function App() {
       {
         key: 'results',
         title: 'Uitkomst',
-        shortTitle: 'Resultaat'
+        shortTitle: 'Stap 6'
       }
     ],
     []
@@ -323,15 +405,21 @@ function App() {
 
   const reviewStepIndex = steps.findIndex((step) => step.key === 'review');
   const resultStepIndex = steps.findIndex((step) => step.key === 'results');
+  const observationsStepIndex = steps.findIndex((step) => step.key === 'observations');
   const currentStepConfig = steps[currentStep];
+
   const isObservationPhase = currentStepConfig?.key === 'observations';
-  const currentObservationItem = observationItems[currentObservationIndex] || null;
+  const currentObservationItem =
+    filteredObservationItems[currentObservationIndex] || null;
   const currentObservationValue = currentObservationItem
     ? observationAnswers[currentObservationItem.id]
     : null;
-  const observationProgressPercent = Math.round(
-    ((currentObservationIndex + 1) / observationItems.length) * 100
-  );
+  const observationProgressPercent =
+    filteredObservationItems.length > 0
+      ? Math.round(
+          ((currentObservationIndex + 1) / filteredObservationItems.length) * 100
+        )
+      : 0;
 
   useEffect(() => {
     if (!isProfileModalOpen) return undefined;
@@ -347,10 +435,36 @@ function App() {
   }, [isProfileModalOpen]);
 
   useEffect(() => {
+    if (contextInput.knownSupportInfoPresence === 'yes') return;
+
+    setObservationAnswers((current) => {
+      let changed = false;
+      const next = { ...current };
+
+      TYPE5_ONLY_OBSERVATION_IDS.forEach((id) => {
+        if (next[id] !== null && next[id] !== undefined) {
+          next[id] = null;
+          changed = true;
+        }
+      });
+
+      return changed ? next : current;
+    });
+  }, [contextInput.knownSupportInfoPresence]);
+
+  useEffect(() => {
+    setCurrentObservationIndex((current) => {
+      if (filteredObservationItems.length === 0) return 0;
+      return Math.min(current, filteredObservationItems.length - 1);
+    });
+  }, [filteredObservationItems.length]);
+
+  useEffect(() => {
     if (currentStepConfig?.key !== 'results') return;
 
     const canTrackResult =
-      profileBase.directionKey === 'no_signal' || Boolean(profileBase.topProfileId);
+      profileBase.directionKey === 'no_signal' ||
+      Boolean(profileBase.topProfileId);
 
     if (!canTrackResult) return;
     if (lastTrackedSignatureRef.current === trackingSignature) return;
@@ -428,7 +542,6 @@ function App() {
     setObservationAnswers(EMPTY_OBSERVATIONS);
     setNotes(NOTES_INITIAL);
     setIsProfileModalOpen(false);
-    setIsExportModalOpen(false);
     setCurrentStep(0);
     setCurrentObservationIndex(0);
     setIsChecklistConfirmed(false);
@@ -436,134 +549,217 @@ function App() {
     lastTrackedSignatureRef.current = null;
   };
 
-  const buildExportInput = () => ({
-    student,
-    zoovSignal,
-    contextInput,
-    homeInput,
-    testScores,
-    interpretation,
-    advice,
-    bestProfile,
-    overlapProfile
-  });
-
-  const handleExportPdf = () => {
-    downloadPdfReport(buildExportInput());
-    setIsExportModalOpen(false);
+  const handleExport = () => {
+    const exportText = buildExportText({
+      student,
+      zoovSignal,
+      contextInput,
+      homeInput,
+      testScores,
+      profileBase,
+      interpretation,
+      advice,
+      scoreOverview,
+      profilesById,
+      notes
+    });
+    const blob = new Blob([exportText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `profielduiding-${student.name || 'leerling'}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
-  const handleExportWord = () => {
-    downloadWordReport(buildExportInput());
-    setIsExportModalOpen(false);
+  const handlePrintObservationForm = () => {
+    const printWindow = window.open('', '_blank', 'width=900,height=1200');
+    if (!printWindow) return;
+
+    const groupedItems = filteredObservationItems.reduce((groups, item) => {
+      const groupLabel = toDisplay(item.domainLabel);
+      if (!groups[groupLabel]) {
+        groups[groupLabel] = [];
+      }
+      groups[groupLabel].push(item);
+      return groups;
+    }, {});
+
+    const groupedHtml = Object.entries(groupedItems)
+      .map(
+        ([groupLabel, items]) => `
+          <section class="observation-group">
+            <h2 class="group-title">${groupLabel}</h2>
+            ${items
+              .map(
+                (item) => `
+                  <div class="question-block">
+                    <div class="question-text">${toDisplay(item.prompt)}</div>
+                    <div class="question-options">
+                      <label><input type="checkbox" /> Niet waargenomen</label>
+                      <label><input type="checkbox" /> Soms zichtbaar</label>
+                      <label><input type="checkbox" /> Regelmatig zichtbaar</label>
+                      <label><input type="checkbox" /> Duidelijk zichtbaar</label>
+                    </div>
+                  </div>
+                `
+              )
+              .join('')}
+          </section>
+        `
+      )
+      .join('');
+
+    const html = `
+      <html>
+        <head>
+          <title>Printbaar observatieformulier</title>
+          <style>
+            * { box-sizing: border-box; }
+            body {
+              font-family: Arial, sans-serif;
+              color: #1f2a37;
+              margin: 28px;
+              line-height: 1.4;
+              font-size: 14px;
+            }
+            h1 { font-size: 24px; margin: 0 0 6px 0; }
+            .subtitle { margin: 0 0 20px 0; color: #526274; }
+            .meta {
+              margin-bottom: 24px;
+              padding: 16px;
+              border: 1px solid #d9e1ea;
+              border-radius: 8px;
+              background: #f8fafc;
+            }
+            .meta-row { margin-bottom: 10px; }
+            .meta-row:last-child { margin-bottom: 0; }
+            .line {
+              display: inline-block;
+              min-width: 260px;
+              border-bottom: 1px solid #6b7280;
+              margin-left: 8px;
+              height: 18px;
+              vertical-align: bottom;
+            }
+            .observation-group { margin-bottom: 28px; }
+            .group-title {
+              font-size: 18px;
+              margin: 0 0 12px 0;
+              page-break-after: avoid;
+              break-after: avoid;
+            }
+            .question-block {
+              margin-bottom: 16px;
+              padding: 12px;
+              border: 1px solid #d9e1ea;
+              border-radius: 8px;
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+            .question-text { font-weight: 600; margin-bottom: 10px; }
+            .question-options {
+              display: flex;
+              flex-wrap: wrap;
+              gap: 14px 18px;
+            }
+            .question-options label {
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              white-space: nowrap;
+            }
+          </style>
+        </head>
+        <body>
+          <h1>Printbaar observatieformulier</h1>
+          <p class="subtitle">Webtool profiel en onderwijsbehoefte</p>
+          <div class="meta">
+            <div class="meta-row"><strong>Naam leerling:</strong><span class="line"></span></div>
+            <div class="meta-row"><strong>Groep:</strong><span class="line"></span></div>
+            <div class="meta-row"><strong>Datum:</strong><span class="line"></span></div>
+            <div class="meta-row"><strong>Ingevuld door:</strong><span class="line"></span></div>
+          </div>
+          ${groupedHtml}
+        </body>
+      </html>
+    `;
+
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+    printWindow.focus();
+    printWindow.print();
   };
 
   function isStepComplete(step) {
     if (!step) return false;
 
-    if (step.key === 'intro') return true;
-
     if (step.key === 'student') {
-      return Boolean(student.name.trim() && student.group.trim() && student.observer.trim());
+      return Boolean(
+        student.name.trim() && student.group.trim() && student.observer.trim()
+      );
     }
 
     if (step.key === 'tests') return true;
     if (step.key === 'context') return true;
-    if (step.key === 'observations') return currentObservationValue !== null;
-    if (step.key === 'review') return isChecklistConfirmed && isDisclaimerConfirmed;
+
+    if (step.key === 'observations') {
+      return currentObservationValue !== null && currentObservationValue !== undefined;
+    }
+
+    if (step.key === 'review') {
+      return isChecklistConfirmed && isDisclaimerConfirmed;
+    }
+
     if (step.key === 'results') return true;
 
     return true;
   }
 
   const canGoNext = isStepComplete(currentStepConfig);
-  const canGoBack = currentStep > 0;
+  const canGoBack =
+    currentStep > 0 || (isObservationPhase && currentObservationIndex > 0);
 
   const handleNext = () => {
-    if (!canGoNext || currentStep >= steps.length - 1) return;
+    if (!canGoNext) return;
 
-    if (currentStepConfig?.key === 'observations') {
-      if (currentObservationIndex < observationItems.length - 1) {
+    if (currentStepConfig.key === 'observations') {
+      if (currentObservationIndex < filteredObservationItems.length - 1) {
         setCurrentObservationIndex((value) => value + 1);
         return;
       }
+      setCurrentStep(reviewStepIndex);
+      return;
     }
 
-    setCurrentStep((value) => value + 1);
+    if (currentStep < steps.length - 1) {
+      setCurrentStep((value) => value + 1);
+    }
   };
 
   const handlePrevious = () => {
     if (!canGoBack) return;
 
-    if (currentStepConfig?.key === 'observations' && currentObservationIndex > 0) {
-      setCurrentObservationIndex((value) => value - 1);
+    if (currentStepConfig.key === 'review') {
+      setCurrentStep(observationsStepIndex);
+      setCurrentObservationIndex(Math.max(filteredObservationItems.length - 1, 0));
       return;
     }
 
-    setCurrentStep((value) => value - 1);
+    if (currentStepConfig.key === 'observations') {
+      if (currentObservationIndex > 0) {
+        setCurrentObservationIndex((value) => value - 1);
+        return;
+      }
+      setCurrentStep((value) => value - 1);
+      return;
+    }
+
+    if (currentStep > 0) {
+      setCurrentStep((value) => value - 1);
+    }
   };
-
-  function renderIntroStep() {
-    return (
-      <article className="panel intro-panel">
-        <div className="panel-head">
-          <div>
-            <p className="section-label">Start</p>
-            <h2>Waarvoor gebruik je deze tool?</h2>
-          </div>
-        </div>
-
-        <div className="intro-points">
-          <div className="secondary-card compact-card">
-            <strong>Doel van de tool</strong>
-            <p>
-              Deze tool helpt leerkrachten om signalen van leerlingen te duiden en te vertalen
-              naar passende onderwijsbehoeften.
-            </p>
-          </div>
-          <div className="secondary-card compact-card">
-            <strong>Ondersteunend en niet-diagnostisch</strong>
-            <p>
-              De tool ondersteunt de duiding van observeerbaar functioneren en stelt geen diagnose.
-            </p>
-          </div>
-          <div className="secondary-card compact-card">
-            <strong>Profielen als interpretatiekader</strong>
-            <p>
-              De profielen van Betts &amp; Neihart zijn richtinggevend en helpen om zichtbaar gedrag te begrijpen.
-            </p>
-          </div>
-          <div className="secondary-card compact-card">
-            <strong>Overlap is mogelijk</strong>
-            <p>
-              Meerdere profielen kunnen tegelijk zichtbaar zijn. Dat komt in de praktijk regelmatig voor.
-            </p>
-          </div>
-        </div>
-<div className="intro-figure-card">
-  <img
-    src={werkwijzeWebtool}
-    alt="Werkwijze van de webtool: van signalering naar passend onderwijs"
-    className="intro-figure-image"
-  />
-</div>
-        <div className="profile-card-grid">
-  {PROFILE_CARD_SUMMARIES.map((profile) => (
-    <article
-      className={`profile-card profile-card-enhanced ${profile.accentClass}`}
-      key={profile.id}
-    >
-      <div className="profile-card-top">
-        <span className="profile-type-badge">{profile.typeLabel}</span>
-      </div>
-      <h3 className="profile-card-title">{profile.title}</h3>
-      <p className="profile-card-summary">{profile.summary}</p>
-    </article>
-  ))}
-</div>
-      </article>
-    );
-  }
 
   function renderStudentStep() {
     return (
@@ -573,6 +769,14 @@ function App() {
             <p className="section-label">Stap 1</p>
             <h2>Leerlinggegevens en aanleiding</h2>
           </div>
+
+          <button
+            type="button"
+            className="ghost-button"
+            onClick={handlePrintObservationForm}
+          >
+            Print observatieformulier
+          </button>
         </div>
 
         <div className="field-grid two-columns">
@@ -649,9 +853,13 @@ function App() {
             <h2>Toetsgegevens</h2>
           </div>
         </div>
+
         <p className="helper-text">
-          Deze gegevens tellen niet mee in de ruwe profielscore, maar helpen wel om het prestatiebeeld en mogelijke discrepanties te duiden.
+          Vul hier het prestatiebeeld in. Deze gegevens tellen niet mee in de ruwe
+          profielscore, maar worden wel gebruikt voor het prestatiebeeld en eventuele
+          discrepantiesignalen.
         </p>
+
         <div className="field-grid two-columns">
           {Object.entries(TEST_FIELD_LABELS).map(([key, label]) => (
             <label className="field" key={key}>
@@ -685,20 +893,6 @@ function App() {
 
         <div className="field-grid">
           <label className="field">
-            <span>Verschillen tussen settings</span>
-            <select
-              value={contextInput.settingDifference}
-              onChange={(event) => handleContextChange('settingDifference', event.target.value)}
-            >
-              {SETTING_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="field">
             <span>Bekende relevante ondersteuningsinformatie</span>
             <select
               value={contextInput.knownSupportInfoPresence}
@@ -714,16 +908,18 @@ function App() {
             </select>
           </label>
 
-          <label className="field">
-            <span>Korte dossiernotitie</span>
-            <textarea
-              rows="3"
-              value={contextInput.knownSupportInfoNote}
-              onChange={(event) =>
-                handleContextChange('knownSupportInfoNote', event.target.value)
-              }
-            />
-          </label>
+          {contextInput.knownSupportInfoPresence === 'yes' && (
+            <label className="field">
+              <span>Korte dossiernotitie</span>
+              <textarea
+                rows="3"
+                value={contextInput.knownSupportInfoNote}
+                onChange={(event) =>
+                  handleContextChange('knownSupportInfoNote', event.target.value)
+                }
+              />
+            </label>
+          )}
 
           <label className="field">
             <span>Aanvullende schoolcontext</span>
@@ -766,47 +962,77 @@ function App() {
     );
   }
 
-  function renderObservationStep() {
-    if (!currentObservationItem) return null;
+  function renderObservationStep(item) {
+    if (!item) return null;
 
     return (
-      <article className="panel observation-step-panel">
+      <article className="panel">
         <div className="panel-head">
           <div>
             <p className="section-label">Stap 4</p>
             <h2>Observaties</h2>
             <p className="helper-text">
-              Vraag {currentObservationIndex + 1} van {observationItems.length}
+              Vraag {currentObservationIndex + 1} van {filteredObservationItems.length}
             </p>
           </div>
-          <div className="progress-badge">{observationProgressPercent}%</div>
         </div>
 
-        <div className="observation-step-meta">
-          <span className="pill">{toDisplay(currentObservationItem.domainLabel)}</span>
-          <span className={`chip chip-${currentObservationItem.category}`}>
-            {getCategoryLabel(currentObservationItem.category)}
-          </span>
+        <div style={{ marginBottom: '1rem' }}>
+          <div
+            style={{
+              width: '100%',
+              height: '10px',
+              background: '#e8eef5',
+              borderRadius: '999px',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                width: `${observationProgressPercent}%`,
+                height: '100%',
+                background: '#4f7cff',
+                borderRadius: '999px',
+                transition: 'width 0.2s ease'
+              }}
+            />
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              marginTop: '0.5rem',
+              fontSize: '0.9rem',
+              color: '#5b6b7f'
+            }}
+          >
+            <span>{toDisplay(item.domainLabel)}</span>
+            <span>{observationProgressPercent}% voltooid</span>
+          </div>
         </div>
 
-        {currentObservationItem.category !== 'context' && (
-          <p className="helper-text compact-helper">
-            {getCategoryHelpText(currentObservationItem.category)}
-          </p>
-        )}
+        <article className="observation-card">
+          <div className="observation-card-head">
+            <p>{toDisplay(item.prompt)}</p>
+            <span className={`chip chip-${item.category}`}>
+              {item.category === 'core'
+                ? 'Kernobservatie'
+                : item.category === 'supporting'
+                  ? 'Ondersteunend'
+                  : 'Contextsignaal'}
+            </span>
+          </div>
 
-        <article className="observation-focus-card">
-          <h3>{toDisplay(currentObservationItem.prompt)}</h3>
-          <div className="option-row single-question-row">
+          <div className="option-row">
             {OBSERVATION_SCORE_OPTIONS.map((option) => (
               <label className="option-card" key={option.value}>
                 <input
                   type="radio"
-                  name={currentObservationItem.id}
+                  name={item.id}
                   value={option.value}
-                  checked={observationAnswers[currentObservationItem.id] === option.value}
+                  checked={observationAnswers[item.id] === option.value}
                   onChange={(event) =>
-                    handleObservationChange(currentObservationItem.id, event.target.value)
+                    handleObservationChange(item.id, event.target.value)
                   }
                 />
                 <span>{option.label}</span>
@@ -858,7 +1084,8 @@ function App() {
           <div className="secondary-card">
             <strong>Belangrijke kanttekening</strong>
             <p>
-              Deze tool ondersteunt bij profielduiding en onderwijsafstemming. De uitkomst is een werkhypothese en geen diagnose of classificatie.
+              Deze tool ondersteunt bij profielduiding en onderwijsafstemming.
+              De uitkomst is een werkhypothese en geen diagnostische tool.
             </p>
           </div>
 
@@ -868,7 +1095,9 @@ function App() {
               checked={isDisclaimerConfirmed}
               onChange={(event) => setIsDisclaimerConfirmed(event.target.checked)}
             />
-            <span>Ik begrijp dat deze tool een hulpmiddel is en geen diagnostische tool.</span>
+            <span>
+              Ik begrijp dat deze tool een hulpmiddel is en geen diagnostische tool.
+            </span>
           </label>
         </div>
       </article>
@@ -876,15 +1105,31 @@ function App() {
   }
 
   function renderResultsStep() {
+    if (!bestProfile && profileBase.directionKey !== 'no_signal') {
+      return (
+        <article className="panel caution-panel">
+          <p className="section-label">Uitkomst</p>
+          <p>Er is nog geen profieluitkomst beschikbaar.</p>
+        </article>
+      );
+    }
+
     return (
       <div className="output-column">
         <article className="panel result-panel">
           <div className="panel-head">
             <div>
-              <p className="section-label">Profielduiding</p>
+              <p className="section-label">Profielbeeld</p>
               <h2>
-                {bestProfile ? formatProfileHeading(bestProfile) : 'Geen duidelijke profielrichting zichtbaar'}
+                {bestProfile
+                  ? formatProfileHeading(bestProfile)
+                  : advice.resultHeading}
               </h2>
+              {bestProfile && (
+                <p className="helper-text">
+                  {profileBase.profileStatusById[bestProfile.id]?.label}
+                </p>
+              )}
             </div>
             {bestProfile && (
               <button
@@ -897,37 +1142,70 @@ function App() {
               </button>
             )}
           </div>
-          <p className="lead-text">{replaceRoleText(advice.workHypothesis)}</p>
+          {overlapProfile && (
+            <div className="meta-pills">
+              <span className="pill subtle-pill">
+                Overlap met {toDisplay(overlapProfile.shortTitle)}
+              </span>
+            </div>
+          )}
         </article>
 
-        {overlapProfile && (
-          <article className="panel">
-            <p className="section-label">Profieloverlap</p>
-            <div className="result-note-block">
-              <strong>Toelichting</strong>
-              <p>
-                Profieloverlap is mogelijk. Profielen zijn geen vaste labels. Deze uitkomst is bedoeld als ondersteuning bij interpretatie en handelen.
-              </p>
-            </div>
-          </article>
-        )}
+        <article className="panel">
+          <p className="section-label">Samenvatting</p>
+          <h3>Werkhypothese</h3>
+          <p>{advice.workHypothesis}</p>
+          <p>{advice.shortInterpretation}</p>
+        </article>
 
         <article className="panel">
-          <p className="section-label">Prestatiebeeld en discrepanties</p>
-          <h3>{toDisplay(interpretation.performanceLabel)}</h3>
-          <p>{toDisplay(interpretation.performanceSummary)}</p>
-          <p className="helper-text discrepancy-helper">
-            Verschillen tussen observaties en toetsgegevens kunnen wijzen op onderpresteren, wisselend functioneren of maskering. Deze duiding is ondersteunend en niet-diagnostisch.
-          </p>
+          <p className="section-label">Score-overzicht</p>
+          <div className="score-list">
+            {scoreOverview.map((item) => (
+              <div className="score-row" key={item.profileId}>
+                <div>
+                  <strong>{item.shortTitle}</strong>
+                  <span>{item.title}</span>
+                  <small>{item.status.label}</small>
+                </div>
+                <strong>{item.score}</strong>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="panel">
+          <p className="section-label">Prestatiebeeld</p>
+          <h3>{interpretation.performanceLabel}</h3>
+          <p>{interpretation.performanceSummary}</p>
+        </article>
+
+        <article className="panel">
+          <p className="section-label">Aanvullende signalen</p>
+          {profileBase.contextSignals.length > 0 ||
+          interpretation.interpretationSignals.length > 0 ? (
+            <ul className="list">
+              {interpretation.interpretationSignals.map((signal) => (
+                <li key={signal.id}>{toDisplay(signal.prompt)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="helper-text">Nog geen aanvullende signalen ingevuld.</p>
+          )}
+        </article>
+
+        <article className="panel">
+          <p className="section-label">Discrepantiesignalen</p>
           {interpretation.discrepancySignals.length > 0 ? (
-            <ul className="list compact-list">
+            <ul className="list">
               {interpretation.discrepancySignals.map((signal) => (
                 <li key={signal}>{toDisplay(signal)}</li>
               ))}
             </ul>
           ) : (
             <p className="helper-text">
-              Op basis van de huidige invoer zijn er nog geen expliciete discrepantiesignalen zichtbaar.
+              Op basis van de huidige invoer zijn er nog geen expliciete
+              discrepantiesignalen zichtbaar.
             </p>
           )}
         </article>
@@ -937,18 +1215,19 @@ function App() {
           <div className="advice-list">
             {advice.prioritizedNeeds.map((item) => (
               <article className="advice-card" key={item.area}>
-                <div className="advice-card-headline">
-                  <span className="area-label">{item.area}</span>
-                  {item.sharedByOverlap && (
-                    <span className="pill subtle-pill">Extra relevant bij overlap</span>
-                  )}
-                </div>
+                <span className="area-label">{item.area}</span>
                 <p>
-                  <strong>Onderwijsbehoefte:</strong> {replaceRoleText(item.need)}
+                  <strong>Onderwijsbehoefte:</strong> {item.need}
                 </p>
                 <p>
-                  <strong>Advies:</strong> {replaceRoleText(item.advice)}
+                  <strong>Advies:</strong> {item.advice}
                 </p>
+                <p>
+                  <strong>Waarom:</strong> {item.reason}
+                </p>
+                {item.sharedByOverlap && (
+                  <span className="pill subtle-pill">Extra relevant bij overlap</span>
+                )}
               </article>
             ))}
           </div>
@@ -956,31 +1235,32 @@ function App() {
 
         <article className="panel">
           <p className="section-label">Vervolg</p>
-          <ul className="list compact-list">
-            {(advice.followUpSteps || []).map((step) => (
-              <li key={step}>{replaceRoleText(step)}</li>
+          <ul className="list">
+            {advice.followUpSteps.map((step) => (
+              <li key={step}>{step}</li>
             ))}
             {advice.homeAttention && (
-              <li>Thuissituatie als aandachtspunt: {replaceRoleText(advice.homeAttention)}</li>
+              <li>Thuissituatie als aandachtspunt: {advice.homeAttention}</li>
             )}
           </ul>
         </article>
 
         <article className="panel caution-panel">
           <p className="section-label">Kanttekening</p>
-          <p>{replaceRoleText(advice.caution)}</p>
+          <p>{advice.caution}</p>
+          {advice.adviceSources?.length > 0 && (
+            <p className="result-sources">
+              Bronnen: {advice.adviceSources.join('; ')}
+            </p>
+          )}
         </article>
 
         <article className="panel action-panel">
           <button type="button" className="ghost-button" onClick={handleReset}>
             Nieuwe invoer starten
           </button>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() => setIsExportModalOpen(true)}
-          >
-            Exporteren
+          <button type="button" className="primary-button" onClick={handleExport}>
+            Exporteer werkhypothese
           </button>
         </article>
       </div>
@@ -988,11 +1268,12 @@ function App() {
   }
 
   function renderCurrentStep() {
-    if (currentStepConfig.key === 'intro') return renderIntroStep();
     if (currentStepConfig.key === 'student') return renderStudentStep();
     if (currentStepConfig.key === 'tests') return renderTestsStep();
     if (currentStepConfig.key === 'context') return renderContextStep();
-    if (currentStepConfig.key === 'observations') return renderObservationStep();
+    if (currentStepConfig.key === 'observations') {
+      return renderObservationStep(currentObservationItem);
+    }
     if (currentStepConfig.key === 'review') return renderReviewStep();
     if (currentStepConfig.key === 'results') return renderResultsStep();
     return null;
@@ -1004,15 +1285,21 @@ function App() {
         <div className="container hero-layout single-hero">
           <div className="hero-main">
             <p className="eyebrow">Webtool profiel en onderwijsbehoefte</p>
-            <h1>HB Profiel &amp; Onderwijsbehoefte</h1>
+            <h1>HB Profiel & Onderwijsbehoefte</h1>
             <p className="intro">
-              Deze tool helpt leerkrachten om signalen van leerlingen te duiden en te vertalen naar passende onderwijsbehoeften.
+              Deze tool helpt leerkrachten om signalen van leerlingen te duiden en te
+              vertalen naar passende onderwijsbehoeften.
             </p>
             <div className="meta-pills">
-              <span className="pill">{answeredObservationCount} observaties ingevuld</span>
+              <span className="pill">
+                {answeredObservationCount} observaties ingevuld
+              </span>
+              <span className="pill">
+                Stap {currentStep + 1} van {steps.length}
+              </span>
               {isObservationPhase && (
                 <span className="pill">
-                  Vraag {currentObservationIndex + 1} van {observationItems.length}
+                  Vraag {currentObservationIndex + 1} van {filteredObservationItems.length}
                 </span>
               )}
             </div>
@@ -1022,7 +1309,28 @@ function App() {
 
       <main className="container app-layout">
         <section className="input-column">
-          
+          <div className="progress-strip">
+            {steps.map((step, index) => {
+              const isActive = index === currentStep;
+              const isDone = index < currentStep;
+
+              return (
+                <div
+                  key={step.key}
+                  className={`progress-step ${isActive ? 'is-active' : ''} ${
+                    isDone ? 'is-done' : ''
+                  }`}
+                >
+                  <span>{index + 1}</span>
+                  <div>
+                    <strong>{step.shortTitle}</strong>
+                    <small>{step.title}</small>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           {renderCurrentStep()}
 
           {currentStep < resultStepIndex && (
@@ -1037,13 +1345,16 @@ function App() {
               </button>
 
               <div className="wizard-status">
-                {currentStepConfig.key !== 'review' && currentStepConfig.key !== 'results' && (
-                  <span className="helper-text">
-                    {canGoNext
-                      ? 'Je kunt doorgaan naar de volgende stap.'
-                      : 'Vul eerst de benodigde informatie in om verder te gaan.'}
-                  </span>
-                )}
+                {currentStepConfig.key !== 'review' &&
+                  currentStepConfig.key !== 'results' && (
+                    <span className="helper-text">
+                      {canGoNext
+                        ? currentStepConfig.key === 'observations'
+                          ? 'Je kunt doorgaan naar de volgende vraag.'
+                          : 'Je kunt doorgaan naar de volgende stap.'
+                        : 'Vul eerst de benodigde informatie in om verder te gaan.'}
+                    </span>
+                  )}
               </div>
 
               <button
@@ -1052,11 +1363,12 @@ function App() {
                 onClick={handleNext}
                 disabled={!canGoNext}
               >
-                {currentStep === reviewStepIndex
-                  ? 'Toon uitkomst'
-                  : currentStepConfig.key === 'observations' &&
-                    currentObservationIndex === observationItems.length - 1
+                {currentStepConfig.key === 'observations'
+                  ? currentObservationIndex === filteredObservationItems.length - 1
                     ? 'Naar controle'
+                    : 'Volgende vraag'
+                  : currentStep === reviewStepIndex
+                    ? 'Toon uitkomst'
                     : 'Volgende'}
               </button>
             </article>
@@ -1078,7 +1390,8 @@ function App() {
                 <p className="section-label">Profieluitleg</p>
                 <h2>{formatProfileHeading(bestProfile)}</h2>
                 <p className="helper-text">
-                  Dit profiel helpt bij het begrijpen van het zichtbare functioneren in school. Het is geen diagnose.
+                  Dit profiel helpt bij het begrijpen van het zichtbare functioneren
+                  in school. Het is geen diagnose.
                 </p>
               </div>
               <button
@@ -1114,56 +1427,11 @@ function App() {
               <div className="modal-section">
                 <strong>Contextnoot</strong>
                 <p>
-                  Thuissituatie, toetsgegevens en verschillen tussen settings kunnen het profielbeeld versterken of nuanceren, maar tellen niet mee in de ruwe profielscore.
+                  Dossierinformatie, thuissituatie, toetsgegevens en verschillen
+                  tussen settings kunnen dit profielbeeld versterken of nuanceren,
+                  maar tellen niet mee in de ruwe profielscore.
                 </p>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isExportModalOpen && (
-        <div
-          className="modal-backdrop"
-          onClick={() => setIsExportModalOpen(false)}
-        >
-          <div
-            className="modal-card"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="panel-head">
-              <div>
-                <p className="section-label">Exporteren</p>
-                <h2>Kies een bestandsformaat</h2>
-                <p className="helper-text">
-                  Exporteer de rapportage direct als PDF of Word-document.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={() => setIsExportModalOpen(false)}
-              >
-                Sluiten
-              </button>
-            </div>
-
-            <div className="field-grid two-columns">
-              <button
-                type="button"
-                className="primary-button"
-                onClick={handleExportPdf}
-              >
-                Exporteer als PDF
-              </button>
-
-              <button
-                type="button"
-                className="ghost-button"
-                onClick={handleExportWord}
-              >
-                Exporteer als Word
-              </button>
             </div>
           </div>
         </div>
