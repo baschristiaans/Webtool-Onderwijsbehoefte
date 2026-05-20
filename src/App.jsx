@@ -1029,20 +1029,17 @@ function App() {
               }}
             />
           </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              marginTop: '0.5rem',
-              fontSize: '0.9rem',
-              color: '#5b6b7f'
-            }}
-          >
-            <span>{toDisplay(currentObservationItem.domainLabel)}</span>
-            <span>{observationProgressPercent}% voltooid</span>
-          </div>
-        </div>
-
+         <div
+  style={{
+    display: 'flex',
+    justifyContent: 'flex-end',
+    marginTop: '0.5rem',
+    fontSize: '0.9rem',
+    color: '#5b6b7f'
+  }}
+>
+  <span>{observationProgressPercent}% voltooid</span>
+</div>
         <article className="observation-focus-card">
           <h3>{toDisplay(currentObservationItem.prompt)}</h3>
 
