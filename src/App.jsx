@@ -7,7 +7,6 @@ import observationItems, {
 import {
   analyzeProfileBase,
   analyzeRichInterpretation,
-  buildProfileScoreOverview,
   normalizeText
 } from './lib/analysis.js';
 import buildPersonalizedAdvice from './lib/buildPersonalizedAdvice.js';
@@ -182,16 +181,6 @@ function getCategoryLabel(category) {
   return 'Contextsignaal';
 }
 
-function getCategoryHelpText(category) {
-  if (category === 'core') {
-    return 'Kernobservatie = observatie die sterk past bij een profiel.';
-  }
-  if (category === 'supporting') {
-    return 'Ondersteunend signaal = observatie die meeweegt, maar minder doorslaggevend is.';
-  }
-  return 'Contextsignaal = extra duiding, maar telt niet mee in de ruwe profielscore.';
-}
-
 function getProfileStatusLabel(status) {
   if (status === 'regular') return 'Meegewogen in de profielvergelijking';
   if (status === 'insufficient') {
@@ -252,11 +241,6 @@ function App() {
     [profileBase, contextInput, homeInput, testScores, notes]
   );
 
-  const scoreOverview = useMemo(
-    () => buildProfileScoreOverview(profileBase, profilesById),
-    [profileBase, profilesById]
-  );
-
   const advice = useMemo(
     () =>
       buildPersonalizedAdvice({
@@ -268,8 +252,7 @@ function App() {
       }),
     [profileBase, interpretation, profilesById, contextInput, homeInput]
   );
-
-  const trackingSignature = useMemo(
+    const trackingSignature = useMemo(
     () =>
       JSON.stringify({
         topProfileId: profileBase.topProfileId,
@@ -298,6 +281,7 @@ function App() {
   const bestProfile = profileBase.topProfileId
     ? profilesById[profileBase.topProfileId]
     : null;
+
   const overlapProfile = profileBase.overlapProfileId
     ? profilesById[profileBase.overlapProfileId]
     : null;
@@ -348,7 +332,7 @@ function App() {
   );
 
   const reviewStepIndex = steps.findIndex((step) => step.key === 'review');
-    const resultStepIndex = steps.findIndex((step) => step.key === 'results');
+  const resultStepIndex = steps.findIndex((step) => step.key === 'results');
   const observationsStepIndex = steps.findIndex(
     (step) => step.key === 'observations'
   );
@@ -527,8 +511,7 @@ function App() {
       groups[groupLabel].push(item);
       return groups;
     }, {});
-
-    const groupedHtml = Object.entries(groupedItems)
+     const groupedHtml = Object.entries(groupedItems)
       .map(
         ([groupLabel, items]) => `
           <section class="observation-group">
@@ -638,19 +621,24 @@ function App() {
   function isStepComplete(step) {
     if (!step) return false;
     if (step.key === 'intro') return true;
+
     if (step.key === 'student') {
       return Boolean(
         student.name.trim() && student.group.trim() && student.observer.trim()
       );
     }
+
     if (step.key === 'tests') return true;
     if (step.key === 'context') return true;
+
     if (step.key === 'observations') {
       return currentObservationValue !== null && currentObservationValue !== undefined;
     }
+
     if (step.key === 'review') {
       return isChecklistConfirmed && isDisclaimerConfirmed;
     }
+
     if (step.key === 'results') return true;
     return true;
   }
@@ -698,7 +686,8 @@ function App() {
       setCurrentStep((value) => value - 1);
     }
   };
-    function renderIntroStep() {
+
+  function renderIntroStep() {
     return (
       <article className="panel intro-panel">
         <div className="panel-head">
@@ -737,6 +726,14 @@ function App() {
               praktijk regelmatig voor.
             </p>
           </div>
+          <div className="secondary-card compact-card">
+            <strong>Uitleg observatiecategorieën</strong>
+            <p>
+              Kernobservatie = observatie die sterk past bij een profiel.
+              Ondersteunend signaal = observatie die meeweegt, maar minder
+              doorslaggevend is.
+            </p>
+          </div>
         </div>
 
         <div className="intro-figure-card">
@@ -764,8 +761,7 @@ function App() {
       </article>
     );
   }
-
-  function renderStudentStep() {
+     function renderStudentStep() {
     return (
       <article className="panel">
         <div className="panel-head">
@@ -1004,7 +1000,6 @@ function App() {
               Vraag {currentObservationIndex + 1} van {filteredObservationItems.length}
             </p>
           </div>
-          <div className="progress-badge">{observationProgressPercent}%</div>
         </div>
 
         <div className="observation-step-meta">
@@ -1014,11 +1009,39 @@ function App() {
           </span>
         </div>
 
-        {currentObservationItem.category !== 'context' && (
-          <p className="helper-text compact-helper">
-            {getCategoryHelpText(currentObservationItem.category)}
-          </p>
-        )}
+        <div style={{ marginBottom: '1rem' }}>
+          <div
+            style={{
+              width: '100%',
+              height: '10px',
+              background: '#e8eef5',
+              borderRadius: '999px',
+              overflow: 'hidden'
+            }}
+          >
+            <div
+              style={{
+                width: `${observationProgressPercent}%`,
+                height: '100%',
+                background: '#4f7cff',
+                borderRadius: '999px',
+                transition: 'width 0.2s ease'
+              }}
+            />
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              marginTop: '0.5rem',
+              fontSize: '0.9rem',
+              color: '#5b6b7f'
+            }}
+          >
+            <span>{toDisplay(currentObservationItem.domainLabel)}</span>
+            <span>{observationProgressPercent}% voltooid</span>
+          </div>
+        </div>
 
         <article className="observation-focus-card">
           <h3>{toDisplay(currentObservationItem.prompt)}</h3>
@@ -1396,7 +1419,7 @@ function App() {
                 <strong>Gedrag</strong>
                 <p>{toDisplay(bestProfile.matrix1.gedrag)}</p>
               </div>
-                            <div className="modal-section">
+              <div className="modal-section">
                 <strong>Behoeften</strong>
                 <p>{toDisplay(bestProfile.matrix1.behoeften)}</p>
               </div>
@@ -1464,4 +1487,4 @@ function App() {
   );
 }
 
-export default App;
+export default App;  
