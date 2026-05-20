@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import werkwijzeWebtool from './assets/werkwijze-webtool.png';
 import profiles from './data/profiles.js';
 import observationItems, {
   OBSERVATION_SCORE_OPTIONS
@@ -15,6 +16,55 @@ import {
   createSessionId,
   saveTrackingRecord
 } from './lib/tracking.js';
+import {
+  downloadPdfReport,
+  downloadWordReport
+} from './lib/exportReport.js';
+
+const PROFILE_CARD_SUMMARIES = [
+  {
+    id: 'type1',
+    typeLabel: 'Type 1',
+    title: 'Aangepast succesvol',
+    summary: 'presteert goed maar vermijdt risico’s',
+    accentClass: 'profile-accent-type1'
+  },
+  {
+    id: 'type2',
+    typeLabel: 'Type 2',
+    title: 'Uitdagend creatief',
+    summary: 'creatief, kritisch en uitdagend gedrag',
+    accentClass: 'profile-accent-type2'
+  },
+  {
+    id: 'type3',
+    typeLabel: 'Type 3',
+    title: 'Onderduikend',
+    summary: 'past zich aan om niet op te vallen',
+    accentClass: 'profile-accent-type3'
+  },
+  {
+    id: 'type4',
+    typeLabel: 'Type 4',
+    title: 'Risicoleerling',
+    summary: 'sterke onderprestatie en schoolvervreemding',
+    accentClass: 'profile-accent-type4'
+  },
+  {
+    id: 'type5',
+    typeLabel: 'Type 5',
+    title: 'Dubbel bijzonder',
+    summary: 'combinatie van begaafdheid en andere ondersteuningsbehoeften',
+    accentClass: 'profile-accent-type5'
+  },
+  {
+    id: 'type6',
+    typeLabel: 'Type 6',
+    title: 'Zelfsturend autonoom',
+    summary: 'zelfstandig, doelgericht en intrinsiek gemotiveerd',
+    accentClass: 'profile-accent-type6'
+  }
+];
 
 const TEST_OPTIONS = [
   { value: 'unknown', label: 'Niet ingevuld' },
@@ -63,34 +113,6 @@ const KNOWN_SUPPORT_INFO_OPTIONS = [
   }
 ];
 
-const TEST_FIELD_LABELS = {
-  dmt: 'DMT',
-  avi: 'AVI',
-  begrijpendLezen: 'Begrijpend lezen',
-  rekenen: 'Rekenen',
-  spelling: 'Spelling'
-};
-
-const TEST_EXPORT_LABELS = Object.fromEntries(
-  TEST_OPTIONS.map((option) => [option.value, option.label])
-);
-
-const ZOOV_EXPORT_LABELS = Object.fromEntries(
-  ZOOV_OPTIONS.map((option) => [option.value, option.label])
-);
-
-const HOME_PATTERN_LABELS = {
-  unknown: 'Niet ingevuld',
-  confirm: 'Thuissituatie lijkt het schoolbeeld grotendeels te bevestigen',
-  contrast: 'Thuissituatie contrasteert met het schoolbeeld'
-};
-
-const KNOWN_SUPPORT_INFO_LABELS = {
-  unknown: 'Niet ingevuld',
-  yes: 'Ja, er is bekende relevante ondersteuningsinformatie',
-  no: 'Nee, er is geen bekende relevante ondersteuningsinformatie'
-};
-
 const STUDENT_INITIAL = {
   name: '',
   group: '',
@@ -123,8 +145,6 @@ const TESTS_INITIAL = {
   spelling: 'unknown'
 };
 
-const NOTES_INITIAL = '';
-
 const EMPTY_OBSERVATIONS = Object.fromEntries(
   observationItems.map((item) => [item.id, null])
 );
@@ -140,6 +160,14 @@ function toDisplay(text) {
   return normalizeText(text);
 }
 
+function replaceRoleText(text) {
+  if (!text) return '';
+  return String(text).replace(
+    /intern begeleider/gi,
+    'intern begeleider / kwaliteitscoördinator'
+  );
+}
+
 function buildProfilesById() {
   return Object.fromEntries(profiles.map((profile) => [profile.id, profile]));
 }
@@ -148,121 +176,28 @@ function formatProfileHeading(profile) {
   return `${toDisplay(profile.shortTitle)} - ${toDisplay(profile.title)}`;
 }
 
-function formatStrength(strength) {
-  if (strength === 3) return 'duidelijk zichtbaar';
-  if (strength === 2) return 'regelmatig zichtbaar';
-  if (strength === 1) return 'soms zichtbaar';
-  return 'niet waargenomen';
+function getCategoryLabel(category) {
+  if (category === 'core') return 'Kernobservatie';
+  if (category === 'supporting') return 'Ondersteunend signaal';
+  return 'Contextsignaal';
 }
 
-function buildExportText({
-  student,
-  zoovSignal,
-  contextInput,
-  homeInput,
-  testScores,
-  profileBase,
-  interpretation,
-  advice,
-  scoreOverview,
-  profilesById,
-  notes
-}) {
-  const bestProfile = profileBase.topProfileId
-    ? profilesById[profileBase.topProfileId]
-    : null;
-  const overlapProfile = profileBase.overlapProfileId
-    ? profilesById[profileBase.overlapProfileId]
-    : null;
+function getCategoryHelpText(category) {
+  if (category === 'core') {
+    return 'Kernobservatie = observatie die sterk past bij een profiel.';
+  }
+  if (category === 'supporting') {
+    return 'Ondersteunend signaal = observatie die meeweegt, maar minder doorslaggevend is.';
+  }
+  return 'Contextsignaal = extra duiding, maar telt niet mee in de ruwe profielscore.';
+}
 
-  const lines = [
-    'Webtool profiel en onderwijsbehoefte',
-    '',
-    'Leerlinggegevens',
-    `Naam: ${student.name || '-'}`,
-    `Groep: ${student.group || '-'}`,
-    `Ingevuld door: ${student.observer || '-'}`,
-    `Datum: ${student.date || '-'}`,
-    '',
-    'Aanleiding',
-    `ZOOV+: ${ZOOV_EXPORT_LABELS[zoovSignal.status] || zoovSignal.status}`,
-    `Notitie: ${zoovSignal.note || '-'}`,
-    '',
-    'Context',
-    `Bekende ondersteuningsinformatie: ${
-      KNOWN_SUPPORT_INFO_LABELS[contextInput.knownSupportInfoPresence] ||
-      contextInput.knownSupportInfoPresence
-    }`,
-    `Dossiernotitie: ${contextInput.knownSupportInfoNote || '-'}`,
-    `Schoolcontext notitie: ${contextInput.note || '-'}`,
-    '',
-    'Thuissituatie',
-    `Patroon: ${HOME_PATTERN_LABELS[homeInput.pattern] || homeInput.pattern}`,
-    `Samenvatting: ${homeInput.summary || '-'}`,
-    '',
-    'Toetsgegevens',
-    ...Object.entries(testScores).map(
-      ([key, value]) =>
-        `${TEST_FIELD_LABELS[key]}: ${TEST_EXPORT_LABELS[value] || value}`
-    ),
-    '',
-    'Profielbeeld',
-    `Best passend profiel: ${bestProfile ? formatProfileHeading(bestProfile) : '-'}`,
-    `Overlap: ${overlapProfile ? formatProfileHeading(overlapProfile) : '-'}`,
-    '',
-    'Score-overzicht per profiel',
-    ...scoreOverview.map(
-      (item) => `${item.shortTitle} - ${item.title}: ${item.score}`
-    ),
-    '',
-    'Prestatiebeeld',
-    interpretation.performanceSummary,
-    '',
-    'Discrepantiesignalen',
-    ...(interpretation.discrepancySignals.length > 0
-      ? interpretation.discrepancySignals
-      : ['Geen expliciete discrepantiesignalen op basis van de huidige invoer.']),
-    '',
-    'Contextsignalen',
-    ...(profileBase.contextSignals.length > 0
-      ? profileBase.contextSignals.map(
-          (signal) => `${toDisplay(signal.prompt)} (${formatStrength(signal.strength)})`
-        )
-      : ['Geen contextsignalen ingevuld.']),
-    '',
-    'Sterkst scorende observaties',
-    ...(profileBase.strongestObservations.length > 0
-      ? profileBase.strongestObservations.map(
-          (item) =>
-            `${toDisplay(item.prompt)} (${item.strengthLabel}; bijdrage ${item.scoreContribution})`
-        )
-      : ['Nog geen observaties die een specifieke profielrichting dragen.']),
-    '',
-    'Werkhypothese',
-    advice.workHypothesis,
-    advice.shortInterpretation,
-    '',
-    'Geprioriteerde onderwijsbehoeften',
-    ...advice.prioritizedNeeds.flatMap((item) => [
-      `${item.area}${item.sharedByOverlap ? ' (extra relevant bij overlap)' : ''}`,
-      `Onderwijsbehoefte: ${item.need}`,
-      `Advies: ${item.advice}`,
-      `Waarom: ${item.reason}`
-    ]),
-    '',
-    'Vervolg',
-    ...advice.followUpSteps,
-    '',
-    'Notities',
-    notes || '-',
-    '',
-    'Kanttekening',
-    advice.caution,
-    'Dit is geen diagnose.',
-    'Context, dossierinformatie, thuissituatie, ZOOV+ en toetsgegevens tellen niet mee in de ruwe profielscore.'
-  ];
-
-  return lines.join('\n');
+function getProfileStatusLabel(status) {
+  if (status === 'regular') return 'Meegewogen in de profielvergelijking';
+  if (status === 'insufficient') {
+    return 'Nog geen zelfstandige profielrichting op basis van de huidige voorwaarden';
+  }
+  return '';
 }
 
 function App() {
@@ -276,8 +211,9 @@ function App() {
   const [homeInput, setHomeInput] = useState(HOME_INITIAL);
   const [testScores, setTestScores] = useState(TESTS_INITIAL);
   const [observationAnswers, setObservationAnswers] = useState(EMPTY_OBSERVATIONS);
-  const [notes, setNotes] = useState(NOTES_INITIAL);
+  const [notes, setNotes] = useState('');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const [currentObservationIndex, setCurrentObservationIndex] = useState(0);
   const [isChecklistConfirmed, setIsChecklistConfirmed] = useState(false);
@@ -286,7 +222,6 @@ function App() {
   const filteredObservationItems = useMemo(() => {
     return observationItems.filter((item) => {
       const isType5Only = TYPE5_ONLY_OBSERVATION_IDS.includes(item.id);
-
       if (!isType5Only) return true;
       return contextInput.knownSupportInfoPresence === 'yes';
     });
@@ -367,8 +302,17 @@ function App() {
     ? profilesById[profileBase.overlapProfileId]
     : null;
 
+  const overlapWhyItems = useMemo(() => {
+    if (!overlapProfile) return [];
+    const overlapEntry = profileBase.sortedProfiles.find(
+      (item) => item.profileId === overlapProfile.id
+    );
+    return (overlapEntry?.evidence || []).slice(0, 3);
+  }, [overlapProfile, profileBase.sortedProfiles]);
+
   const steps = useMemo(
     () => [
+      { key: 'intro', title: 'Startpagina', shortTitle: 'Start' },
       {
         key: 'student',
         title: 'Leerlinggegevens en aanleiding',
@@ -397,17 +341,18 @@ function App() {
       {
         key: 'results',
         title: 'Uitkomst',
-        shortTitle: 'Stap 6'
+        shortTitle: 'Resultaat'
       }
     ],
     []
   );
 
   const reviewStepIndex = steps.findIndex((step) => step.key === 'review');
-  const resultStepIndex = steps.findIndex((step) => step.key === 'results');
-  const observationsStepIndex = steps.findIndex((step) => step.key === 'observations');
+    const resultStepIndex = steps.findIndex((step) => step.key === 'results');
+  const observationsStepIndex = steps.findIndex(
+    (step) => step.key === 'observations'
+  );
   const currentStepConfig = steps[currentStep];
-
   const isObservationPhase = currentStepConfig?.key === 'observations';
   const currentObservationItem =
     filteredObservationItems[currentObservationIndex] || null;
@@ -422,17 +367,18 @@ function App() {
       : 0;
 
   useEffect(() => {
-    if (!isProfileModalOpen) return undefined;
+    if (!isProfileModalOpen && !isExportModalOpen) return undefined;
 
     const handleEscape = (event) => {
       if (event.key === 'Escape') {
         setIsProfileModalOpen(false);
+        setIsExportModalOpen(false);
       }
     };
 
     window.addEventListener('keydown', handleEscape);
     return () => window.removeEventListener('keydown', handleEscape);
-  }, [isProfileModalOpen]);
+  }, [isProfileModalOpen, isExportModalOpen]);
 
   useEffect(() => {
     if (contextInput.knownSupportInfoPresence === 'yes') return;
@@ -463,8 +409,7 @@ function App() {
     if (currentStepConfig?.key !== 'results') return;
 
     const canTrackResult =
-      profileBase.directionKey === 'no_signal' ||
-      Boolean(profileBase.topProfileId);
+      profileBase.directionKey === 'no_signal' || Boolean(profileBase.topProfileId);
 
     if (!canTrackResult) return;
     if (lastTrackedSignatureRef.current === trackingSignature) return;
@@ -540,8 +485,9 @@ function App() {
     setHomeInput(HOME_INITIAL);
     setTestScores(TESTS_INITIAL);
     setObservationAnswers(EMPTY_OBSERVATIONS);
-    setNotes(NOTES_INITIAL);
+    setNotes('');
     setIsProfileModalOpen(false);
+    setIsExportModalOpen(false);
     setCurrentStep(0);
     setCurrentObservationIndex(0);
     setIsChecklistConfirmed(false);
@@ -549,27 +495,26 @@ function App() {
     lastTrackedSignatureRef.current = null;
   };
 
-  const handleExport = () => {
-    const exportText = buildExportText({
-      student,
-      zoovSignal,
-      contextInput,
-      homeInput,
-      testScores,
-      profileBase,
-      interpretation,
-      advice,
-      scoreOverview,
-      profilesById,
-      notes
-    });
-    const blob = new Blob([exportText], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `profielduiding-${student.name || 'leerling'}.txt`;
-    link.click();
-    URL.revokeObjectURL(url);
+  const buildExportInput = () => ({
+    student,
+    zoovSignal,
+    contextInput,
+    homeInput,
+    testScores,
+    interpretation,
+    advice,
+    bestProfile,
+    overlapProfile
+  });
+
+  const handleExportPdf = () => {
+    downloadPdfReport(buildExportInput());
+    setIsExportModalOpen(false);
+  };
+
+  const handleExportWord = () => {
+    downloadWordReport(buildExportInput());
+    setIsExportModalOpen(false);
   };
 
   const handlePrintObservationForm = () => {
@@ -578,9 +523,7 @@ function App() {
 
     const groupedItems = filteredObservationItems.reduce((groups, item) => {
       const groupLabel = toDisplay(item.domainLabel);
-      if (!groups[groupLabel]) {
-        groups[groupLabel] = [];
-      }
+      if (!groups[groupLabel]) groups[groupLabel] = [];
       groups[groupLabel].push(item);
       return groups;
     }, {});
@@ -694,26 +637,21 @@ function App() {
 
   function isStepComplete(step) {
     if (!step) return false;
-
+    if (step.key === 'intro') return true;
     if (step.key === 'student') {
       return Boolean(
         student.name.trim() && student.group.trim() && student.observer.trim()
       );
     }
-
     if (step.key === 'tests') return true;
     if (step.key === 'context') return true;
-
     if (step.key === 'observations') {
       return currentObservationValue !== null && currentObservationValue !== undefined;
     }
-
     if (step.key === 'review') {
       return isChecklistConfirmed && isDisclaimerConfirmed;
     }
-
     if (step.key === 'results') return true;
-
     return true;
   }
 
@@ -760,6 +698,72 @@ function App() {
       setCurrentStep((value) => value - 1);
     }
   };
+    function renderIntroStep() {
+    return (
+      <article className="panel intro-panel">
+        <div className="panel-head">
+          <div>
+            <p className="section-label">Start</p>
+            <h2>Waarvoor gebruik je deze tool?</h2>
+          </div>
+        </div>
+
+        <div className="intro-points">
+          <div className="secondary-card compact-card">
+            <strong>Doel van de tool</strong>
+            <p>
+              Deze tool helpt leerkrachten om signalen van leerlingen te duiden en te
+              vertalen naar passende onderwijsbehoeften.
+            </p>
+          </div>
+          <div className="secondary-card compact-card">
+            <strong>Ondersteunend en niet-diagnostisch</strong>
+            <p>
+              De tool ondersteunt de duiding van observeerbaar functioneren en stelt
+              geen diagnose.
+            </p>
+          </div>
+          <div className="secondary-card compact-card">
+            <strong>Profielen als interpretatiekader</strong>
+            <p>
+              De profielen van Betts &amp; Neihart zijn richtinggevend en helpen om
+              zichtbaar gedrag te begrijpen.
+            </p>
+          </div>
+          <div className="secondary-card compact-card">
+            <strong>Overlap is mogelijk</strong>
+            <p>
+              Meerdere profielen kunnen tegelijk zichtbaar zijn. Dat komt in de
+              praktijk regelmatig voor.
+            </p>
+          </div>
+        </div>
+
+        <div className="intro-figure-card">
+          <img
+            src={werkwijzeWebtool}
+            alt="Werkwijze van de webtool: van signalering naar passend onderwijs"
+            className="intro-figure-image"
+          />
+        </div>
+
+        <div className="profile-card-grid">
+          {PROFILE_CARD_SUMMARIES.map((profile) => (
+            <article
+              className={`profile-card profile-card-enhanced ${profile.accentClass}`}
+              key={profile.id}
+            >
+              <div className="profile-card-top">
+                <span className="profile-type-badge">{profile.typeLabel}</span>
+              </div>
+              <h3 className="profile-card-title">{profile.title}</h3>
+              <p className="profile-card-summary">{profile.summary}</p>
+            </article>
+          ))}
+        </div>
+      </article>
+    );
+  }
 
   function renderStudentStep() {
     return (
@@ -855,15 +859,24 @@ function App() {
         </div>
 
         <p className="helper-text">
-          Vul hier het prestatiebeeld in. Deze gegevens tellen niet mee in de ruwe
-          profielscore, maar worden wel gebruikt voor het prestatiebeeld en eventuele
-          discrepantiesignalen.
+          Deze gegevens tellen niet mee in de ruwe profielscore, maar worden wel
+          gebruikt voor het prestatiebeeld en eventuele discrepantiesignalen.
         </p>
 
         <div className="field-grid two-columns">
-          {Object.entries(TEST_FIELD_LABELS).map(([key, label]) => (
+          {Object.entries(TESTS_INITIAL).map(([key]) => (
             <label className="field" key={key}>
-              <span>{label}</span>
+              <span>
+                {key === 'dmt'
+                  ? 'DMT'
+                  : key === 'avi'
+                    ? 'AVI'
+                    : key === 'begrijpendLezen'
+                      ? 'Begrijpend lezen'
+                      : key === 'rekenen'
+                        ? 'Rekenen'
+                        : 'Spelling'}
+              </span>
               <select
                 value={testScores[key]}
                 onChange={(event) => handleTestChange(key, event.target.value)}
@@ -922,6 +935,22 @@ function App() {
           )}
 
           <label className="field">
+            <span>Verschillen tussen settings</span>
+            <select
+              value={contextInput.settingDifference}
+              onChange={(event) =>
+                handleContextChange('settingDifference', event.target.value)
+              }
+            >
+              {SETTING_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field">
             <span>Aanvullende schoolcontext</span>
             <textarea
               rows="3"
@@ -962,11 +991,11 @@ function App() {
     );
   }
 
-  function renderObservationStep(item) {
-    if (!item) return null;
+  function renderObservationStep() {
+    if (!currentObservationItem) return null;
 
     return (
-      <article className="panel">
+      <article className="panel observation-step-panel">
         <div className="panel-head">
           <div>
             <p className="section-label">Stap 4</p>
@@ -975,64 +1004,38 @@ function App() {
               Vraag {currentObservationIndex + 1} van {filteredObservationItems.length}
             </p>
           </div>
+          <div className="progress-badge">{observationProgressPercent}%</div>
         </div>
 
-        <div style={{ marginBottom: '1rem' }}>
-          <div
-            style={{
-              width: '100%',
-              height: '10px',
-              background: '#e8eef5',
-              borderRadius: '999px',
-              overflow: 'hidden'
-            }}
-          >
-            <div
-              style={{
-                width: `${observationProgressPercent}%`,
-                height: '100%',
-                background: '#4f7cff',
-                borderRadius: '999px',
-                transition: 'width 0.2s ease'
-              }}
-            />
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              marginTop: '0.5rem',
-              fontSize: '0.9rem',
-              color: '#5b6b7f'
-            }}
-          >
-            <span>{toDisplay(item.domainLabel)}</span>
-            <span>{observationProgressPercent}% voltooid</span>
-          </div>
+        <div className="observation-step-meta">
+          <span className="pill">{toDisplay(currentObservationItem.domainLabel)}</span>
+          <span className={`chip chip-${currentObservationItem.category}`}>
+            {getCategoryLabel(currentObservationItem.category)}
+          </span>
         </div>
 
-        <article className="observation-card">
-          <div className="observation-card-head">
-            <p>{toDisplay(item.prompt)}</p>
-            <span className={`chip chip-${item.category}`}>
-              {item.category === 'core'
-                ? 'Kernobservatie'
-                : item.category === 'supporting'
-                  ? 'Ondersteunend'
-                  : 'Contextsignaal'}
-            </span>
-          </div>
+        {currentObservationItem.category !== 'context' && (
+          <p className="helper-text compact-helper">
+            {getCategoryHelpText(currentObservationItem.category)}
+          </p>
+        )}
 
-          <div className="option-row">
+        <article className="observation-focus-card">
+          <h3>{toDisplay(currentObservationItem.prompt)}</h3>
+
+          <div className="option-row single-question-row">
             {OBSERVATION_SCORE_OPTIONS.map((option) => (
               <label className="option-card" key={option.value}>
                 <input
                   type="radio"
-                  name={item.id}
+                  name={currentObservationItem.id}
                   value={option.value}
-                  checked={observationAnswers[item.id] === option.value}
+                  checked={observationAnswers[currentObservationItem.id] === option.value}
                   onChange={(event) =>
-                    handleObservationChange(item.id, event.target.value)
+                    handleObservationChange(
+                      currentObservationItem.id,
+                      event.target.value
+                    )
                   }
                 />
                 <span>{option.label}</span>
@@ -1043,8 +1046,7 @@ function App() {
       </article>
     );
   }
-
-  function renderReviewStep() {
+    function renderReviewStep() {
     return (
       <article className="panel">
         <div className="panel-head">
@@ -1085,7 +1087,7 @@ function App() {
             <strong>Belangrijke kanttekening</strong>
             <p>
               Deze tool ondersteunt bij profielduiding en onderwijsafstemming.
-              De uitkomst is een werkhypothese en geen diagnostische tool.
+              De uitkomst is een werkhypothese en geen diagnose of classificatie.
             </p>
           </div>
 
@@ -1105,32 +1107,26 @@ function App() {
   }
 
   function renderResultsStep() {
-    if (!bestProfile && profileBase.directionKey !== 'no_signal') {
-      return (
-        <article className="panel caution-panel">
-          <p className="section-label">Uitkomst</p>
-          <p>Er is nog geen profieluitkomst beschikbaar.</p>
-        </article>
-      );
-    }
-
     return (
       <div className="output-column">
         <article className="panel result-panel">
           <div className="panel-head">
             <div>
-              <p className="section-label">Profielbeeld</p>
+              <p className="section-label">Profielduiding</p>
               <h2>
                 {bestProfile
                   ? formatProfileHeading(bestProfile)
-                  : advice.resultHeading}
+                  : 'Geen duidelijke profielrichting zichtbaar'}
               </h2>
               {bestProfile && (
                 <p className="helper-text">
-                  {profileBase.profileStatusById[bestProfile.id]?.label}
+                  {getProfileStatusLabel(
+                    profileBase.profileStatusById[bestProfile.id]?.status
+                  )}
                 </p>
               )}
             </div>
+
             {bestProfile && (
               <button
                 type="button"
@@ -1142,62 +1138,75 @@ function App() {
               </button>
             )}
           </div>
-          {overlapProfile && (
-            <div className="meta-pills">
-              <span className="pill subtle-pill">
-                Overlap met {toDisplay(overlapProfile.shortTitle)}
-              </span>
+
+          <p className="lead-text">{replaceRoleText(advice.workHypothesis)}</p>
+        </article>
+
+        {overlapProfile && (
+          <article className="panel">
+            <p className="section-label">Profieloverlap</p>
+            <div className="result-note-block">
+              <strong>Toelichting</strong>
+              <p>
+                Profieloverlap is mogelijk. Profielen zijn geen vaste labels. Deze
+                uitkomst is bedoeld als ondersteuning bij interpretatie en handelen.
+              </p>
             </div>
-          )}
-        </article>
+          </article>
+        )}
 
         <article className="panel">
-          <p className="section-label">Samenvatting</p>
-          <h3>Werkhypothese</h3>
-          <p>{advice.workHypothesis}</p>
-          <p>{advice.shortInterpretation}</p>
-        </article>
-
-        <article className="panel">
-          <p className="section-label">Score-overzicht</p>
-          <div className="score-list">
-            {scoreOverview.map((item) => (
-              <div className="score-row" key={item.profileId}>
-                <div>
-                  <strong>{item.shortTitle}</strong>
-                  <span>{item.title}</span>
-                  <small>{item.status.label}</small>
-                </div>
-                <strong>{item.score}</strong>
+          <p className="section-label">Waarom deze uitkomst?</p>
+          <div className="why-block">
+            <div className="why-section">
+              <div>
+                <strong>Sterkst meewegende observaties</strong>
+                {profileBase.strongestObservations.length > 0 ? (
+                  <ul className="list compact-list">
+                    {profileBase.strongestObservations.slice(0, 4).map((item) => (
+                      <li key={item.id}>
+                        {toDisplay(item.prompt)} ({item.strengthLabel})
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="helper-text">Nog geen sterke profielsignalen zichtbaar.</p>
+                )}
               </div>
-            ))}
+            </div>
+
+            <div className="why-section">
+              <div>
+                <strong>Signalen die overlap ondersteunen</strong>
+                {overlapWhyItems.length > 0 ? (
+                  <ul className="list compact-list">
+                    {overlapWhyItems.map((item) => (
+                      <li key={item.id}>{toDisplay(item.prompt)}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="helper-text">
+                    Er zijn geen aparte overlappende signalen zichtbaar of er is geen
+                    overlapuitkomst.
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         </article>
 
         <article className="panel">
-          <p className="section-label">Prestatiebeeld</p>
-          <h3>{interpretation.performanceLabel}</h3>
-          <p>{interpretation.performanceSummary}</p>
-        </article>
+          <p className="section-label">Prestatiebeeld en discrepanties</p>
+          <h3>{toDisplay(interpretation.performanceLabel)}</h3>
+          <p>{toDisplay(interpretation.performanceSummary)}</p>
+          <p className="helper-text discrepancy-helper">
+            Verschillen tussen observaties en toetsgegevens kunnen wijzen op
+            onderpresteren, wisselend functioneren of maskering. Deze duiding is
+            ondersteunend en niet-diagnostisch.
+          </p>
 
-        <article className="panel">
-          <p className="section-label">Aanvullende signalen</p>
-          {profileBase.contextSignals.length > 0 ||
-          interpretation.interpretationSignals.length > 0 ? (
-            <ul className="list">
-              {interpretation.interpretationSignals.map((signal) => (
-                <li key={signal.id}>{toDisplay(signal.prompt)}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="helper-text">Nog geen aanvullende signalen ingevuld.</p>
-          )}
-        </article>
-
-        <article className="panel">
-          <p className="section-label">Discrepantiesignalen</p>
           {interpretation.discrepancySignals.length > 0 ? (
-            <ul className="list">
+            <ul className="list compact-list">
               {interpretation.discrepancySignals.map((signal) => (
                 <li key={signal}>{toDisplay(signal)}</li>
               ))}
@@ -1215,19 +1224,19 @@ function App() {
           <div className="advice-list">
             {advice.prioritizedNeeds.map((item) => (
               <article className="advice-card" key={item.area}>
-                <span className="area-label">{item.area}</span>
+                <div className="advice-card-headline">
+                  <span className="area-label">{item.area}</span>
+                  {item.sharedByOverlap && (
+                    <span className="pill subtle-pill">Extra relevant bij overlap</span>
+                  )}
+                </div>
+
                 <p>
-                  <strong>Onderwijsbehoefte:</strong> {item.need}
+                  <strong>Onderwijsbehoefte:</strong> {replaceRoleText(item.need)}
                 </p>
                 <p>
-                  <strong>Advies:</strong> {item.advice}
+                  <strong>Advies:</strong> {replaceRoleText(item.advice)}
                 </p>
-                <p>
-                  <strong>Waarom:</strong> {item.reason}
-                </p>
-                {item.sharedByOverlap && (
-                  <span className="pill subtle-pill">Extra relevant bij overlap</span>
-                )}
               </article>
             ))}
           </div>
@@ -1235,32 +1244,35 @@ function App() {
 
         <article className="panel">
           <p className="section-label">Vervolg</p>
-          <ul className="list">
-            {advice.followUpSteps.map((step) => (
-              <li key={step}>{step}</li>
+          <ul className="list compact-list">
+            {(advice.followUpSteps || []).map((step) => (
+              <li key={step}>{replaceRoleText(step)}</li>
             ))}
             {advice.homeAttention && (
-              <li>Thuissituatie als aandachtspunt: {advice.homeAttention}</li>
+              <li>
+                Thuissituatie als aandachtspunt:{' '}
+                {replaceRoleText(advice.homeAttention)}
+              </li>
             )}
           </ul>
         </article>
 
         <article className="panel caution-panel">
           <p className="section-label">Kanttekening</p>
-          <p>{advice.caution}</p>
-          {advice.adviceSources?.length > 0 && (
-            <p className="result-sources">
-              Bronnen: {advice.adviceSources.join('; ')}
-            </p>
-          )}
+          <p>{replaceRoleText(advice.caution)}</p>
         </article>
 
         <article className="panel action-panel">
           <button type="button" className="ghost-button" onClick={handleReset}>
             Nieuwe invoer starten
           </button>
-          <button type="button" className="primary-button" onClick={handleExport}>
-            Exporteer werkhypothese
+
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => setIsExportModalOpen(true)}
+          >
+            Exporteren
           </button>
         </article>
       </div>
@@ -1268,12 +1280,11 @@ function App() {
   }
 
   function renderCurrentStep() {
+    if (currentStepConfig.key === 'intro') return renderIntroStep();
     if (currentStepConfig.key === 'student') return renderStudentStep();
     if (currentStepConfig.key === 'tests') return renderTestsStep();
     if (currentStepConfig.key === 'context') return renderContextStep();
-    if (currentStepConfig.key === 'observations') {
-      return renderObservationStep(currentObservationItem);
-    }
+    if (currentStepConfig.key === 'observations') return renderObservationStep();
     if (currentStepConfig.key === 'review') return renderReviewStep();
     if (currentStepConfig.key === 'results') return renderResultsStep();
     return null;
@@ -1285,18 +1296,14 @@ function App() {
         <div className="container hero-layout single-hero">
           <div className="hero-main">
             <p className="eyebrow">Webtool profiel en onderwijsbehoefte</p>
-            <h1>HB Profiel & Onderwijsbehoefte</h1>
+            <h1>HB Profiel &amp; Onderwijsbehoefte</h1>
             <p className="intro">
               Deze tool helpt leerkrachten om signalen van leerlingen te duiden en te
               vertalen naar passende onderwijsbehoeften.
             </p>
+
             <div className="meta-pills">
-              <span className="pill">
-                {answeredObservationCount} observaties ingevuld
-              </span>
-              <span className="pill">
-                Stap {currentStep + 1} van {steps.length}
-              </span>
+              <span className="pill">{answeredObservationCount} observaties ingevuld</span>
               {isObservationPhase && (
                 <span className="pill">
                   Vraag {currentObservationIndex + 1} van {filteredObservationItems.length}
@@ -1309,28 +1316,6 @@ function App() {
 
       <main className="container app-layout">
         <section className="input-column">
-          <div className="progress-strip">
-            {steps.map((step, index) => {
-              const isActive = index === currentStep;
-              const isDone = index < currentStep;
-
-              return (
-                <div
-                  key={step.key}
-                  className={`progress-step ${isActive ? 'is-active' : ''} ${
-                    isDone ? 'is-done' : ''
-                  }`}
-                >
-                  <span>{index + 1}</span>
-                  <div>
-                    <strong>{step.shortTitle}</strong>
-                    <small>{step.title}</small>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
           {renderCurrentStep()}
 
           {currentStep < resultStepIndex && (
@@ -1349,9 +1334,7 @@ function App() {
                   currentStepConfig.key !== 'results' && (
                     <span className="helper-text">
                       {canGoNext
-                        ? currentStepConfig.key === 'observations'
-                          ? 'Je kunt doorgaan naar de volgende vraag.'
-                          : 'Je kunt doorgaan naar de volgende stap.'
+                        ? 'Je kunt doorgaan naar de volgende stap.'
                         : 'Vul eerst de benodigde informatie in om verder te gaan.'}
                     </span>
                   )}
@@ -1366,7 +1349,7 @@ function App() {
                 {currentStepConfig.key === 'observations'
                   ? currentObservationIndex === filteredObservationItems.length - 1
                     ? 'Naar controle'
-                    : 'Volgende vraag'
+                    : 'Volgende'
                   : currentStep === reviewStepIndex
                     ? 'Toon uitkomst'
                     : 'Volgende'}
@@ -1394,6 +1377,7 @@ function App() {
                   in school. Het is geen diagnose.
                 </p>
               </div>
+
               <button
                 type="button"
                 className="ghost-button"
@@ -1412,7 +1396,7 @@ function App() {
                 <strong>Gedrag</strong>
                 <p>{toDisplay(bestProfile.matrix1.gedrag)}</p>
               </div>
-              <div className="modal-section">
+                            <div className="modal-section">
                 <strong>Behoeften</strong>
                 <p>{toDisplay(bestProfile.matrix1.behoeften)}</p>
               </div>
@@ -1424,14 +1408,54 @@ function App() {
                 <strong>Richting van begeleiding</strong>
                 <p>{toDisplay(bestProfile.matrix1.begeleiding)}</p>
               </div>
-              <div className="modal-section">
-                <strong>Contextnoot</strong>
-                <p>
-                  Dossierinformatie, thuissituatie, toetsgegevens en verschillen
-                  tussen settings kunnen dit profielbeeld versterken of nuanceren,
-                  maar tellen niet mee in de ruwe profielscore.
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isExportModalOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setIsExportModalOpen(false)}
+        >
+          <div
+            className="modal-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="panel-head">
+              <div>
+                <p className="section-label">Exporteren</p>
+                <h2>Kies een bestandsformaat</h2>
+                <p className="helper-text">
+                  Exporteer de rapportage direct als PDF of Word-document.
                 </p>
               </div>
+
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={() => setIsExportModalOpen(false)}
+              >
+                Sluiten
+              </button>
+            </div>
+
+            <div className="field-grid two-columns">
+              <button
+                type="button"
+                className="primary-button"
+                onClick={handleExportPdf}
+              >
+                Exporteer als PDF
+              </button>
+
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={handleExportWord}
+              >
+                Exporteer als Word
+              </button>
             </div>
           </div>
         </div>
