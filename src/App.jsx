@@ -1008,7 +1008,6 @@ function App() {
             {getCategoryLabel(currentObservationItem.category)}
           </span>
         </div>
-
         <div style={{ marginBottom: '1rem' }}>
           <div
             style={{
