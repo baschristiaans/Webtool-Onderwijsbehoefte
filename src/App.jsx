@@ -1,3 +1,4 @@
+import Type5Route from './Type5Route.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import werkwijzeWebtool from './assets/werkwijze-webtool.png';
 import profiles from './data/profiles.js';
@@ -218,6 +219,7 @@ function App() {
   const [zoovSignal, setZoovSignal] = useState(ZOOV_INITIAL);
   const [contextInput, setContextInput] = useState(CONTEXT_INITIAL);
   // Deliberately separate from analysis, tracking and exports pending module validation.
+  const [type5Open, setType5Open] = useState(false);
   const [knownSupportCategories, setKnownSupportCategories] = useState([]);
   const [homeInput, setHomeInput] = useState(HOME_INITIAL);
   const [testScores, setTestScores] = useState(TESTS_INITIAL);
@@ -679,6 +681,10 @@ function App() {
 
   const handleNext = () => {
     if (!canGoNext) return;
+    if (currentStepConfig.key === 'context' && contextInput.knownSupportInfoPresence === 'yes') {
+      setType5Open(true);
+      return;
+    }
 
     if (currentStepConfig.key === 'observations') {
       if (currentObservationIndex < filteredObservationItems.length - 1) {
@@ -990,7 +996,7 @@ function App() {
                   {category.label}
                 </label>
               ))}
-              <p>Testversie: deze keuze blijft alleen in het geheugen van deze pagina en verandert de profielduiding en adviezen nog niet. De specifieke adviesmodules worden wetenschappelijk onderzocht.</p>
+              <p>Deze keuze opent de bijbehorende Type 5-route. Je kunt meerdere combinaties selecteren. Gebruik in de testversie fictieve leerlinggegevens.</p>
             </fieldset>
           )}
 
@@ -1388,6 +1394,8 @@ function App() {
     if (currentStepConfig.key === 'results') return renderResultsStep();
     return null;
   }
+
+  if (type5Open) return <Type5Route categories={knownSupportCategories} student={student} context={contextInput} home={homeInput} tests={testScores} signal={zoovSignal} onBack={() => setType5Open(false)} />;
 
   return (
     <div className="app-shell">

@@ -1,0 +1,7 @@
+.t5 { max-width: 900px; margin: 2rem auto; }
+.t5 details { padding: .8rem 0; border-bottom: 1px solid #dce5e2; }
+.t5 summary { cursor: pointer; font-weight: 600; }
+.t5 h2 { margin-top: 2rem; }
+.t5 button { margin: .5rem .3rem .5rem 0; }
+.t5 input[type=checkbox] { width: auto; min-height: auto; }
+@media print { .t5 button { display: none; } .t5 { max-width: none; margin: 0; } }
