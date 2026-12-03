@@ -124,6 +124,14 @@ const KNOWN_SUPPORT_INFO_OPTIONS = [
   }
 ];
 
+// B06 — known support categories, not diagnostic criteria or scoring inputs.
+const KNOWN_SUPPORT_CATEGORIES = [
+  { id: 'adhd', label: 'ADHD' },
+  { id: 'ass', label: 'Autismespectrumstoornis (ASS)' },
+  { id: 'dyslexia', label: 'Dyslexie' },
+  { id: 'other', label: 'Andere bekende belemmering of ondersteuningsbehoefte' }
+];
+
 const STUDENT_INITIAL = {
   name: '',
   group: '',
@@ -209,6 +217,8 @@ function App() {
   const [student, setStudent] = useState(STUDENT_INITIAL);
   const [zoovSignal, setZoovSignal] = useState(ZOOV_INITIAL);
   const [contextInput, setContextInput] = useState(CONTEXT_INITIAL);
+  // Deliberately separate from analysis, tracking and exports pending module validation.
+  const [knownSupportCategories, setKnownSupportCategories] = useState([]);
   const [homeInput, setHomeInput] = useState(HOME_INITIAL);
   const [testScores, setTestScores] = useState(TESTS_INITIAL);
   const [observationAnswers, setObservationAnswers] = useState(EMPTY_OBSERVATIONS);
@@ -380,6 +390,7 @@ function App() {
 
   useEffect(() => {
     if (contextInput.knownSupportInfoPresence === 'yes') return;
+    setKnownSupportCategories([]);
 
     setObservationAnswers((current) => {
       let changed = false;
@@ -458,6 +469,9 @@ function App() {
   };
 
   const handleContextChange = (field, value) => {
+    if (field === 'knownSupportInfoPresence' && value !== 'yes') {
+      setKnownSupportCategories([]);
+    }
     setContextInput((current) => ({ ...current, [field]: value }));
   };
 
@@ -480,6 +494,7 @@ function App() {
     setStudent(STUDENT_INITIAL);
     setZoovSignal(ZOOV_INITIAL);
     setContextInput(CONTEXT_INITIAL);
+    setKnownSupportCategories([]);
     setHomeInput(HOME_INITIAL);
     setTestScores(TESTS_INITIAL);
     setObservationAnswers(EMPTY_OBSERVATIONS);
@@ -953,6 +968,31 @@ function App() {
               ))}
             </select>
           </label>
+
+          {contextInput.knownSupportInfoPresence === 'yes' && (
+            <fieldset className="field">
+              <legend>Welke relevante informatie is al bekend? (optioneel)</legend>
+              <p>Kies alleen reeds bekende informatie. Stel geen diagnose op basis van observaties. Meerdere keuzes zijn mogelijk; niets kiezen mag ook.</p>
+              {KNOWN_SUPPORT_CATEGORIES.map((category) => (
+                <label key={category.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto', minHeight: 'auto' }}
+                    checked={knownSupportCategories.includes(category.id)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setKnownSupportCategories((current) =>
+                        checked ? [...new Set([...current, category.id])] :
+                          current.filter((id) => id !== category.id)
+                      );
+                    }}
+                  />
+                  {category.label}
+                </label>
+              ))}
+              <p>Testversie: deze keuze blijft alleen in het geheugen van deze pagina en verandert de profielduiding en adviezen nog niet. De specifieke adviesmodules worden wetenschappelijk onderzocht.</p>
+            </fieldset>
+          )}
 
           {contextInput.knownSupportInfoPresence === 'yes' && (
             <label className="field">
